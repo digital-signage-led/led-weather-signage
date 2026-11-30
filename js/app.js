@@ -2,7 +2,7 @@
  * Studio / signage bootstrap. Studio drives the iframe viewport.
  */
 
-import { APP_VERSION, DATA_VERSION, MAP_VERSION } from "./version.js?v=pref560";
+import { APP_VERSION, DATA_VERSION, MAP_VERSION } from "./version.js?v=pref570";
 import { applyWeeklySeason } from "./season.js?v=pref560";
 import { isWeatherDoc, readWeatherLkg, writeWeatherLkg } from "./weather-cache.js?v=pref522";
 import {
@@ -16,10 +16,10 @@ import {
   loadCatalog
 } from "./catalog.js?v=pref485";
 import { adaptWeather, aggregateRegion, assertRegionCoverage, emptyWeatherPoint } from "./weather-data.js?v=pref415";
-import { existingMapLayers, fillMountedMap, loadMapSvg, mountMap, mountMapFrame, placeCardsAroundMap, projectCity } from "./map-renderer.js?v=pref530";
+import { containPortraitCards, existingMapLayers, fillMountedMap, fitPortraitOkinawa, loadMapSvg, mountMap, mountMapFrame, placeCardsAroundMap, projectCity } from "./map-renderer.js?v=pref570";
 import { formatStamp, renderCityCard, renderCityCardSkeleton, renderPin, pinRadiusForViewBox, pinRadiusForMatchingScreen, pickNoteWeather, weatherTone, renderNoteIcon, renderPrecipTodLegend } from "./weather-renderer.js?v=pref533";
 import { CONTENT_MASTER, REGION_MASTER, citiesForMaster } from "./area-master.js?v=pref560";
-import { applyCardScale, applyLockedCards, applyMapTransform, applyPrecipLegend, applyTitleScale, bindCardEditor, bindMapControls, bindMapEditor, bindOkinawaEditor, bindPrecipLegendEditor, CARD_POS_MAX, CARD_POS_MIN, CARD_SCALE_MAX, CARD_SCALE_MIN, TITLE_SCALE_MAX, TITLE_SCALE_MIN, centerCityCards, hasLocalLayouts, initLayoutDefaults, listCardPositions, loadCardScale, loadLayout, loadTitleScale, moveLockedCard, resetCardScale, resetLayout, resetTitleScale, saveCardScale, saveLayout, saveTitleScale, snapshotAllLayoutDefaults, snapshotLayoutDefaults } from "./studio-layout.js?v=pref525";
+import { applyCardScale, applyLockedCards, applyMapTransform, applyPrecipLegend, applyTitleScale, bindCardEditor, bindMapControls, bindMapEditor, bindOkinawaEditor, bindPrecipLegendEditor, CARD_POS_MAX, CARD_POS_MIN, CARD_SCALE_MAX, CARD_SCALE_MIN, TITLE_SCALE_MAX, TITLE_SCALE_MIN, centerCityCards, hasLocalLayouts, initLayoutDefaults, listCardPositions, loadCardScale, loadLayout, loadTitleScale, moveLockedCard, resetCardScale, resetLayout, resetTitleScale, saveCardScale, saveLayout, saveTitleScale, snapshotAllLayoutDefaults, snapshotLayoutDefaults } from "./studio-layout.js?v=pref562";
 import { expandForecast, formatNoteHtml, noteFor } from "./forecast.js?v=pref533";
 import { hydrateWeeklyWeatherIcons, renderWeeklyTable, renderWeeklyTableSkeleton, renderWeeklyTableSync, weeklyTableRows } from "./table-renderer.js?v=pref560";
 import {
@@ -38,7 +38,7 @@ import {
   partitionTablePages,
   readViewport,
   showAuxiliary
-} from "./viewport.js?v=pref560";
+} from "./viewport.js?v=pref562";
 import { msUntilIconPhaseChange } from "./jma-icons.js?v=pref387";
 import { fetchJmaWeather } from "./jma-live.js?v=pref533";
 import { buildWeekPoints, fetchWeekAlert, renderWeekPointsHtml } from "./week-points.js?v=pref387";
@@ -834,7 +834,7 @@ async function bootSignage() {
     ));
     if (contentMeta.kind === "table") {
       const page = partitionTablePages(cities, tablePageSize(regionMeta.id))[0] || [];
-      applyTableLayout(screen, initialVp, weeklyTableRows(page));
+      applyTableLayout(screen, initialVp, weeklyTableRows(page), cityNameChars(page));
       const lkgDoc = liveWeatherCache.doc;
       if (isWeatherDoc(lkgDoc) && page.length) {
         const weather = adaptWeather(lkgDoc);
@@ -1096,7 +1096,9 @@ async function bootSignage() {
           : weather.updatedAt;
         weatherStamp = stampIso;
         const candidates = citiesForMaster(region.id).slice().sort((a, b) => (
-          (a.priority - b.priority) || String(a.cityId).localeCompare(String(b.cityId))
+          region.id === "national"
+            ? ((Number(b.latitude) || 0) - (Number(a.latitude) || 0) || String(a.cityId).localeCompare(String(b.cityId)))
+            : ((a.priority - b.priority) || String(a.cityId).localeCompare(String(b.cityId)))
         ));
         const tablePages = partitionTablePages(candidates, tablePageSize(region.id));
         const pageKey = `${region.id}:${content.id}:p${tablePages.map((p) => p.length).join("-")}`;
@@ -1130,7 +1132,7 @@ async function bootSignage() {
         applyTitleScale(screen, loadTitleScale(vp.width, vp.height, region.id, content.id));
         fitTitleBars(screen);
         layoutNoteTicker();
-        applyTableLayout(screen, vp, weeklyTableRows(selected));
+        applyTableLayout(screen, vp, weeklyTableRows(selected), cityNameChars(selected));
         delete stage.dataset.mapRegion;
         stage.innerHTML = renderWeeklyTableSync(selected, content.id);
         syncPrecipTodLegend(content, stage, layout, region.id, false);
@@ -1217,6 +1219,7 @@ async function bootSignage() {
         placeCardsAroundMap(pins, cardBox, region.id, variant),
         layout
       );
+      if (wantsPortrait()) containPortraitCards(laidOut, cardBox);
 
       const noteWeather = pickNoteWeather(laidOut);
       noteIconEl.className = `wx-icon ${weatherTone(noteWeather)}`;
@@ -1285,6 +1288,7 @@ async function bootSignage() {
       }
       applyMapTransform(screen, layout);
       centerCityCards(layers.cards);
+      fitPortraitOkinawa(screen);
       paintMapPins();
       if (canEdit) {
         notifyStudio({ type: "map", map: { ...layout.map }, okinawa: { ...layout.okinawa } });
@@ -1342,7 +1346,12 @@ async function bootSignage() {
       fitTitleBars(screen);
       const table = screen.querySelector(".forecast-table");
       if (table) {
-        applyTableLayout(screen, vp, Number(table.getAttribute("data-rows")) || weeklyTableRows([]));
+        applyTableLayout(
+          screen,
+          vp,
+          Number(table.getAttribute("data-rows")) || weeklyTableRows([]),
+          cityNameChars([...table.querySelectorAll(".forecast-city")].map((el) => ({ cityName: el.textContent })))
+        );
       }
       layoutNoteTicker();
     }
@@ -1451,6 +1460,7 @@ async function bootSignage() {
       placeCardsAroundMap(pins, { w: baseSize.w * cardScale, h: baseSize.h * cardScale }, region.id, "weather"),
       layout
     );
+    if (wantsPortrait()) containPortraitCards(laidOut, { w: baseSize.w * cardScale, h: baseSize.h * cardScale });
     const html = (await Promise.all(laidOut.map((item) => renderCityCard(item, item, {
       layout: content.card === "pop" ? "pop" : "pill",
       showPop: false
@@ -1489,6 +1499,7 @@ async function bootSignage() {
     syncTitleMark(content);
     fitTitleBars(screen);
     if (player.layers) applyMapTransform(screen, layout);
+    fitPortraitOkinawa(screen);
     if (content.id === "weekly_weather") {
       const wrap = player.tables.get(content.id);
       const first = wrap?.querySelector(".player-table-page:not([hidden])") || wrap?.querySelector(".player-table-page");
@@ -1578,7 +1589,7 @@ async function bootSignage() {
           const page = document.createElement("div");
           page.className = "player-table-page";
           page.hidden = i !== 0;
-          if (i === 0) applyTableLayout(screen, vp, weeklyTableRows(selected));
+          if (i === 0) applyTableLayout(screen, vp, weeklyTableRows(selected), cityNameChars(selected));
           page.innerHTML = await renderWeeklyTable(selected, id);
           wrap.appendChild(page);
         }
@@ -1671,10 +1682,22 @@ function attachForecast(city, todayPoint, content, updatedAt) {
   return { ...city, ...todayPoint, weekly: forecast.weekly, missing };
 }
 
-/** 週間表の1ページ都市数。縦・近畿のみ全都市一括。横（元URL）は従来どおり分割。 */
+function cityNameChars(cities) {
+  const list = Array.isArray(cities) ? cities : [];
+  let max = 3;
+  for (const city of list) {
+    const n = String(city?.cityName || "").trim().length;
+    if (n > max) max = n;
+  }
+  return max;
+}
+
+/** 週間表の1ページ都市数。縦の近畿・関東は全都市一括。全国は近畿に合わせて6行。横（元URL）は従来どおり分割。 */
 function tablePageSize(regionId) {
   const id = String(regionId || "").toLowerCase();
-  if (id === "kinki" && wantsPortrait()) return 6;
+  if (wantsPortrait() && id === "national") return 6;
+  if (wantsPortrait() && id === "kinki") return 6;
+  if (wantsPortrait() && id === "kanto") return 7;
   if (id === "national" || id === "hokkaido" || id === "chubu" || id === "kinki" || id === "kanto" || id === "kyushu") return 4;
   return 5;
 }

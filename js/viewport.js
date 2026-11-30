@@ -170,14 +170,15 @@ export const WEEKLY_TABLE_TITLE_SCALE = 1.3;
  * 週間表：行数でセルと文字サイズを決める。
  * 横（元URL）は縦追加前と同じ計算。縦専用の調整は portrait のときだけ。
  */
-export function tableLayoutTokens(vp, rows = 5) {
+export function tableLayoutTokens(vp, rows = 5, nameChars = 3) {
   const portrait = vp.shape === "portrait" || vp.height > vp.width;
   const s = vp.basis || vp.minSide;
   const chrome = 1.5;
 
   if (!portrait) {
     const rowCount = Math.max(2, Math.min(5, Number(rows) || 5));
-    const gap = Math.max(1, fluidPx(s, 0.005, 1, 4));
+    const gap = Math.max(3, fluidPx(s, 0.006, 3, 6));
+    const colGap = Math.max(gap, Math.round(gap * 1.25));
     const pad = fluidPx(s, 0.035, 6, 28);
     const headerTitle = fluidPx(s, 0.092 * chrome, 24, Math.round(58 * chrome));
     const headerSub = fluidPx(s, 0.062 * chrome, 16, Math.round(40 * chrome));
@@ -191,7 +192,7 @@ export function tableLayoutTokens(vp, rows = 5) {
     const gridPad = gap;
     const innerW = availW - gridPad * 2;
     const innerH = availH - gridPad * 2;
-    const cellW = (innerW - cityCol - gap * 7) / 7;
+    const cellW = (innerW - cityCol - colGap * 7) / 7;
     const cellH = (innerH - dayHeadH - gap * rowCount) / rowCount;
     const cellMin = Math.max(8, Math.min(cellW, cellH));
     const radius = clamp(Math.round(cellMin * 0.12), 4, 14);
@@ -210,6 +211,7 @@ export function tableLayoutTokens(vp, rows = 5) {
       "--forecast-rows": String(rowCount),
       "--weekly-title-scale": String(WEEKLY_TABLE_TITLE_SCALE),
       "--forecast-gap": `${gap}px`,
+      "--forecast-col-gap": `${colGap}px`,
       "--forecast-radius": `${radius}px`,
       "--city-col-width": `${Math.round(cityCol)}px`,
       "--day-head-height": `${Math.round(dayHeadH)}px`,
@@ -231,7 +233,8 @@ export function tableLayoutTokens(vp, rows = 5) {
 
   const rowCount = Math.max(2, Math.min(7, Number(rows) || 5));
   const dense = rowCount >= 6;
-  const gap = Math.max(1, fluidPx(s, 0.006, 1, 4));
+  const gap = Math.max(3, fluidPx(s, 0.007, 3, 6));
+  const colGap = Math.max(gap, Math.round(gap * 1.25));
   const pad = fluidPx(s, 0.04, 6, 28);
   const headerTitle = fluidPx(s, 0.092 * chrome, 24, Math.round(58 * chrome));
   const headerSub = fluidPx(s, 0.062 * chrome, 16, Math.round(40 * chrome));
@@ -245,7 +248,7 @@ export function tableLayoutTokens(vp, rows = 5) {
   const gridPad = gap;
   const innerW = availW - gridPad * 2;
   const innerH = availH - gridPad * 2;
-  const cellW = (innerW - cityCol - gap * 7) / 7;
+  const cellW = (innerW - cityCol - colGap * 7) / 7;
   const cellH = (innerH - dayHeadH - gap * rowCount) / rowCount;
   const cellMin = Math.max(8, Math.min(cellW, cellH));
   const radius = clamp(Math.round(cellMin * 0.12), 4, 14);
@@ -258,8 +261,9 @@ export function tableLayoutTokens(vp, rows = 5) {
   const padY = Math.round(clamp(cellH * (dense ? 0.03 : 0.04), 1, dense ? 6 : 14));
   const padX = Math.round(clamp(cellW * 0.05, 1, 10));
   const cityPadX = Math.round(clamp(cityCol * 0.06, 4, 14));
+  const chars = Math.max(3, Math.min(5, Number(nameChars) || 3));
   const cityFont = Math.round(clamp(
-    Math.min(cellH * (dense ? 0.55 : 0.42), (cityCol - cityPadX * 2) / 3.1),
+    Math.min(cellH * (dense ? 0.55 : 0.42), (cityCol - cityPadX * 2) / (chars + 0.1)),
     16,
     cityMax
   ));
@@ -272,6 +276,7 @@ export function tableLayoutTokens(vp, rows = 5) {
     "--forecast-rows": String(rowCount),
     "--weekly-title-scale": String(WEEKLY_TABLE_TITLE_SCALE),
     "--forecast-gap": `${gap}px`,
+    "--forecast-col-gap": `${colGap}px`,
     "--forecast-radius": `${radius}px`,
     "--city-col-width": `${Math.round(cityCol)}px`,
     "--day-head-height": `${Math.round(dayHeadH)}px`,
@@ -355,9 +360,9 @@ export function applyViewport(element, vp, regionId, content, options = {}) {
 }
 
 /** 週間表描画後に、行数に応じたセル基準トークンを適用 */
-export function applyTableLayout(element, vp, rows) {
+export function applyTableLayout(element, vp, rows, nameChars = 3) {
   if (!element) return;
-  const tokens = tableLayoutTokens(vp, rows);
+  const tokens = tableLayoutTokens(vp, rows, nameChars);
   for (const [key, value] of Object.entries(tokens)) {
     element.style.setProperty(key, value);
   }

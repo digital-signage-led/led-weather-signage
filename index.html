@@ -68,7 +68,8 @@
       display: grid;
       grid-template-columns: var(--city-col-width, 14%) repeat(7, minmax(0, 1fr));
       grid-template-rows: var(--day-head-height, auto) repeat(var(--forecast-rows, 5), minmax(0, 1fr));
-      gap: var(--forecast-gap, 2px);
+      row-gap: var(--forecast-gap, 3px);
+      column-gap: var(--forecast-col-gap, var(--forecast-gap, 3px));
       min-width: 0;
       min-height: 0;
     }
@@ -79,12 +80,12 @@
       max-height: 100%;
     }
   </style>
-  <link rel="stylesheet" href="css/base.css?v=pref560">
+  <link rel="stylesheet" href="css/base.css?v=pref562">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/weather.css?v=pref560">
-  <link rel="modulepreload" href="js/app.js?v=pref560">
+  <link rel="stylesheet" href="css/weather.css?v=pref565">
+  <link rel="modulepreload" href="js/app.js?v=pref573">
   <link rel="modulepreload" href="js/area-master.js?v=pref560">
   <script>
     (function () {
@@ -307,7 +308,10 @@
       if (bootContent === "weekly_weather" || bootContent === "weekly_precip") {
         var stage = document.getElementById("map-stage");
         if (stage && !stage.querySelector(".forecast-table")) {
-          var rows = (bootOrient === "portrait" && String(location.search).indexOf("region=kinki") >= 0) ? 6 : 5;
+          var q = String(location.search);
+          var rows = 5;
+          if (bootOrient === "portrait" && (q.indexOf("region=national") >= 0 || q.indexOf("region=kinki") >= 0)) rows = 6;
+          if (bootOrient === "portrait" && q.indexOf("region=kanto") >= 0) rows = 7;
           var head = '<span class="forecast-city-h" aria-hidden="true"></span>';
           for (var i = 0; i < 7; i++) head += '<span class="forecast-day-h"></span>';
           var body = "";
@@ -351,6 +355,6 @@
       };
     })();
   </script>
-  <script type="module" src="js/app.js?v=pref560"></script>
+  <script type="module" src="js/app.js?v=pref573"></script>
 </body>
 </html>

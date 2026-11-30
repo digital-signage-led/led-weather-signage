@@ -945,7 +945,7 @@ html.is-edit .precip-tod-legend.is-dragging {
 }
 
 .forecast-table {
-  --forecast-line: #8eb8d6;
+  --forecast-line: #5f9ec8;
   --forecast-head: #fff3b2;
   --forecast-city-bg: #cfe6f5;
   --forecast-cell-bg: rgba(255, 255, 255, 0.94);
@@ -987,8 +987,9 @@ html.is-edit .precip-tod-legend.is-dragging {
   display: grid;
   grid-template-columns: var(--city-col-width, 14%) repeat(7, minmax(0, 1fr));
   grid-template-rows: var(--day-head-height, 1.6em) repeat(var(--forecast-rows, 5), minmax(0, 1fr));
-  gap: var(--forecast-gap, 2px);
-  padding: var(--forecast-gap, 2px);
+  row-gap: var(--forecast-gap, 3px);
+  column-gap: var(--forecast-col-gap, var(--forecast-gap, 3px));
+  padding: var(--forecast-gap, 3px);
   background: var(--forecast-line);
   border-radius: var(--forecast-radius, 10px);
   box-sizing: border-box;
