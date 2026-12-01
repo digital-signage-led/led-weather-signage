@@ -158,6 +158,275 @@ export function mountMap(stage, svgText, regionId = "national") {
 /** 全国図の沖縄枠は列島の拡大・移動に追従させず、画面内に残す。 */
 const OKINAWA_DOCK_VIEWBOX = "6 37 20 22";
 
+const OKINAWA_DOCK_VIEWBOX_PORTRAIT = "8.2 39.2 16.0 17.6";
+
+function visibleCityCards(screen) {
+  return [...screen.querySelectorAll(".city-card")].filter((card) => {
+    if (card.closest("[hidden]")) return false;
+    const box = card.getBoundingClientRect();
+    return box.width > 1 && box.height > 1;
+  });
+}
+
+function shiftCityCard(card, dx, dy) {
+  const layer = card.parentElement;
+  if (!layer) return;
+  const layerBox = layer.getBoundingClientRect();
+  if (dx && layerBox.width) {
+    card.style.left = `${(Number.parseFloat(card.style.left) || 0) + (dx / layerBox.width) * 100}%`;
+  }
+  if (dy && layerBox.height) {
+    card.style.top = `${(Number.parseFloat(card.style.top) || 0) + (dy / layerBox.height) * 100}%`;
+  }
+}
+
+function cardsOverlap(a, b, gap) {
+  return a.left < b.right + gap && a.right > b.left - gap && a.top < b.bottom + gap && a.bottom > b.top - gap;
+}
+
+/**
+ * 縦の全国図だけ、沖縄枠を画面内の左下へ置く。横の保存位置は変えない。
+ */
+export function fitPortraitOkinawa(screen) {
+  const dock = screen?.querySelector(".map-okinawa-dock");
+  if (!dock) return;
+  const overlay = dock.querySelector(".map-okinawa-overlay");
+  const portrait = screen.dataset.shape === "portrait" && screen.dataset.region === "national";
+  if (!portrait) {
+    dock.style.left = "";
+    dock.style.top = "";
+    dock.style.width = "";
+    if (overlay) overlay.style.overflow = "";
+    if (overlay?.dataset.portraitBox) {
+      overlay.setAttribute("viewBox", OKINAWA_DOCK_VIEWBOX);
+      delete overlay.dataset.portraitBox;
+    }
+    return;
+  }
+  const stage = screen.querySelector(".map-stage");
+  const footer = screen.querySelector(".led-footer");
+  if (!stage) return;
+  if (overlay && overlay.dataset.portraitBox !== "1") {
+    overlay.setAttribute("viewBox", OKINAWA_DOCK_VIEWBOX_PORTRAIT);
+    overlay.dataset.portraitBox = "1";
+  }
+  if (overlay) overlay.style.overflow = "hidden";
+  dock.style.width = "28%";
+  dock.style.left = "18%";
+  dock.style.top = "46%";
+  const fit = dock.offsetParent || screen.querySelector(".map-fit");
+  const fitBox = fit.getBoundingClientRect();
+  const stageBox = stage.getBoundingClientRect();
+  const footTop = footer ? footer.getBoundingClientRect().top : stageBox.bottom;
+  const dockBox = dock.getBoundingClientRect();
+  const marginX = stageBox.width * 0.025;
+  if (fitBox.width > 1 && fitBox.height > 1 && dockBox.width > 1) {
+    const dx = (stageBox.left + marginX + dockBox.width / 2) - (dockBox.left + dockBox.width / 2);
+    const targetCenter = stageBox.top + stageBox.height * 0.36;
+    const dy = targetCenter - (dockBox.top + dockBox.height / 2);
+    dock.style.left = `${18 + (dx / fitBox.width) * 100}%`;
+    dock.style.top = `${46 + (dy / fitBox.height) * 100}%`;
+  }
+  const graphicBox = () => {
+    const parts = [...dock.querySelectorAll("path, rect, circle")];
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const el of parts) {
+      const box = el.getBoundingClientRect();
+      if (box.width <= 0 && box.height <= 0) continue;
+      left = Math.min(left, box.left);
+      top = Math.min(top, box.top);
+      right = Math.max(right, box.right);
+      bottom = Math.max(bottom, box.bottom);
+    }
+    if (!Number.isFinite(left)) return dock.getBoundingClientRect();
+    return { left, top, right, bottom };
+  };
+  for (let i = 0; i < 4; i += 1) {
+    const graphic = graphicBox();
+    const fitNow = fit.getBoundingClientRect();
+    const stageNow = stage.getBoundingClientRect();
+    const limitL = stageNow.left + stageNow.width * 0.03;
+    const limitR = stageNow.right - stageNow.width * 0.02;
+    const limitT = stageNow.top + stageNow.height * 0.14;
+    const limitB = (footer ? footer.getBoundingClientRect().top : stageNow.bottom) - stageNow.height * 0.02;
+    let nudgeX = 0;
+    let nudgeY = 0;
+    if (graphic.left < limitL) nudgeX = limitL - graphic.left;
+    else if (graphic.right > limitR) nudgeX = limitR - graphic.right;
+    if (graphic.top < limitT) nudgeY = limitT - graphic.top;
+    else if (graphic.bottom > limitB) nudgeY = limitB - graphic.bottom;
+    if (Math.abs(nudgeX) < 0.5 && Math.abs(nudgeY) < 0.5) break;
+    if (fitNow.width < 1 || fitNow.height < 1) break;
+    dock.style.left = `${(Number.parseFloat(dock.style.left) || 0) + (nudgeX / fitNow.width) * 100}%`;
+    dock.style.top = `${(Number.parseFloat(dock.style.top) || 0) + (nudgeY / fitNow.height) * 100}%`;
+  }
+  const mainlandHit = (dockBox) => {
+    let top = Infinity;
+    let bottom = -Infinity;
+    let hit = false;
+    for (const path of screen.querySelectorAll("path[data-pref]")) {
+      if (path.closest(".map-okinawa-dock")) continue;
+      const box = path.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) continue;
+      const overlapX = Math.min(dockBox.right, box.right) - Math.max(dockBox.left, box.left);
+      const overlapY = Math.min(dockBox.bottom, box.bottom) - Math.max(dockBox.top, box.top);
+      if (overlapX <= 1 || overlapY <= 1) continue;
+      hit = true;
+      top = Math.min(top, box.top);
+      bottom = Math.max(bottom, box.bottom);
+    }
+    return hit ? { top, bottom } : null;
+  };
+  for (let i = 0; i < 5; i += 1) {
+    const dockNow = dock.getBoundingClientRect();
+    const hit = mainlandHit(dockNow);
+    if (!hit) break;
+    const fitNow = fit.getBoundingClientRect();
+    const stageNow = stage.getBoundingClientRect();
+    if (fitNow.height < 1) break;
+    const gapPx = Math.max(8, stageNow.height * 0.012);
+    const titleLimit = stageNow.top + stageNow.height * 0.16;
+    const footLimit = (footer ? footer.getBoundingClientRect().top : stageNow.bottom) - gapPx;
+    const up = (hit.top - gapPx) - dockNow.bottom;
+    const down = (hit.bottom + gapPx) - dockNow.top;
+    let dy = 0;
+    if (dockNow.top + up >= titleLimit) dy = up;
+    else if (dockNow.bottom + down <= footLimit) dy = down;
+    else break;
+    dock.style.top = `${(Number.parseFloat(dock.style.top) || 0) + (dy / fitNow.height) * 100}%`;
+  }
+
+  const cards = visibleCityCards(screen);
+  const gap = Math.max(4, stageBox.width * 0.012);
+  const limitBottom = footTop - gap;
+  for (let pass = 0; pass < 6; pass += 1) {
+    const dockNow = dock.getBoundingClientRect();
+    let moved = false;
+    for (const card of cards) {
+      const box = card.getBoundingClientRect();
+      const hitsDock = box.left < dockNow.right && box.right > dockNow.left
+        && box.top < dockNow.bottom && box.bottom > dockNow.top;
+      if (!hitsDock) continue;
+      const dx = (dockNow.right + gap) - box.left;
+      const fitsRight = box.right + dx <= stageBox.right - gap;
+      if (fitsRight && dx > 0.5) {
+        shiftCityCard(card, dx, 0);
+        moved = true;
+        continue;
+      }
+      const dy = (dockNow.top - gap) - box.bottom;
+      if (box.top + dy >= stageBox.top + stageBox.height * 0.16) {
+        shiftCityCard(card, 0, dy);
+        moved = true;
+      }
+    }
+    for (let i = 0; i < cards.length; i += 1) {
+      for (let j = i + 1; j < cards.length; j += 1) {
+        const a = cards[i].getBoundingClientRect();
+        const b = cards[j].getBoundingClientRect();
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX <= 1 || overlapY <= 1) continue;
+        const right = a.left >= b.left ? cards[i] : cards[j];
+        const rightBox = right.getBoundingClientRect();
+        const dx = overlapX + gap;
+        if (rightBox.right + dx <= stageBox.right - gap) {
+          shiftCityCard(right, dx, 0);
+        } else {
+          const lower = a.top >= b.top ? cards[i] : cards[j];
+          const lowerBox = lower.getBoundingClientRect();
+          const dy = overlapY + gap;
+          if (lowerBox.bottom + dy <= limitBottom) shiftCityCard(lower, 0, dy);
+        }
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  for (const card of cards) {
+    const box = card.getBoundingClientRect();
+    if (box.bottom <= limitBottom && box.right <= stageBox.right - 1 && box.left >= stageBox.left + 1) continue;
+    const layer = card.parentElement?.getBoundingClientRect();
+    if (!layer?.width) continue;
+    if (box.bottom > limitBottom) {
+      shiftCityCard(card, 0, limitBottom - box.bottom);
+    }
+    const next = card.getBoundingClientRect();
+    if (next.right > stageBox.right - 1) shiftCityCard(card, stageBox.right - 1 - next.right, 0);
+    const last = card.getBoundingClientRect();
+    if (last.left < stageBox.left + 1) shiftCityCard(card, stageBox.left + 1 - last.left, 0);
+  }
+  gatherPortraitSouthCards(screen);
+  placePortraitMarkedCards(screen);
+}
+
+/** 縦の全国。赤丸で指定された位置（カード中心の %）。 */
+const PORTRAIT_MARKED_CARDS = {
+  naha: { x: 40.8, y: 18.2 },
+  sendai: { x: 77.6, y: 39.0 },
+  kochi: { x: 25.8, y: 59.2 },
+  osaka: { x: 40.5, y: 57.2 },
+  nagoya: { x: 56.1, y: 57.5 }
+};
+
+function placePortraitMarkedCards(screen) {
+  for (const [id, pos] of Object.entries(PORTRAIT_MARKED_CARDS)) {
+    const card = [...screen.querySelectorAll(`.city-card[data-city-id="${id}"]`)]
+      .find((el) => !el.closest("[hidden]") && el.getBoundingClientRect().width > 1);
+    if (!card) continue;
+    card.style.left = `${pos.x}%`;
+    card.style.top = `${pos.y}%`;
+  }
+}
+
+/** 縦の全国だけ、高知・大阪・名古屋を地図のすぐ下で詰める。 */
+function gatherPortraitSouthCards(screen) {
+  const cards = ["kochi", "osaka", "nagoya"].map((id) => (
+    [...screen.querySelectorAll(`.city-card[data-city-id="${id}"]`)]
+      .find((el) => !el.closest("[hidden]") && el.getBoundingClientRect().width > 1)
+  )).filter(Boolean);
+  if (cards.length < 3) return;
+  const stage = screen.querySelector(".map-stage")?.getBoundingClientRect();
+  const footer = screen.querySelector(".led-footer")?.getBoundingClientRect();
+  if (!stage || stage.width < 1) return;
+  cards.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+  let landBottom = stage.top + stage.height * 0.55;
+  for (const path of screen.querySelectorAll("path[data-pref]")) {
+    if (path.closest(".map-okinawa-dock")) continue;
+    const box = path.getBoundingClientRect();
+    if (box.width > 0) landBottom = Math.max(landBottom, box.bottom);
+  }
+  const sample = cards[0].getBoundingClientRect();
+  const gap = Math.max(6, stage.width * 0.015);
+  const limitBottom = (footer?.top || stage.bottom) - 4;
+  const rowTop = Math.min(landBottom + gap, limitBottom - sample.height);
+  const layer = cards[0].parentElement?.getBoundingClientRect();
+  if (!layer?.width || !layer.height) return;
+  const widths = cards.map((card) => card.getBoundingClientRect().width);
+  const total = widths.reduce((sum, width) => sum + width, 0) + gap * (cards.length - 1);
+  const mid = cards.reduce((sum, card) => {
+    const box = card.getBoundingClientRect();
+    return sum + (box.left + box.right) / 2;
+  }, 0) / cards.length;
+  let minLeft = mid - total / 2;
+  const maxLeft = stage.right - gap - total;
+  const minBound = stage.left + gap;
+  if (minLeft < minBound) minLeft = minBound;
+  if (minLeft > maxLeft) minLeft = Math.max(minBound, maxLeft);
+  let x = minLeft;
+  cards.forEach((card, index) => {
+    const box = card.getBoundingClientRect();
+    const dx = (x + widths[index] / 2) - (box.left + box.right) / 2;
+    const dy = (rowTop + sample.height / 2) - (box.top + box.bottom) / 2;
+    card.style.left = `${(Number.parseFloat(card.style.left) || 0) + (dx / layer.width) * 100}%`;
+    card.style.top = `${(Number.parseFloat(card.style.top) || 0) + (dy / layer.height) * 100}%`;
+    x += widths[index] + gap;
+  });
+}
+
 function detachOkinawaInset(fitEl, mapSvg) {
   const inset = mapSvg?.querySelector(".map-okinawa-inset");
   if (!inset || !fitEl) return null;
@@ -913,6 +1182,27 @@ export function placeCardsAroundMap(items, cardSize, regionId = "national", vari
   }
   // 全国のみ近接ピンを間引く。地方は地名カード上の赤い点をすべて出す
   if (isNational(regionId)) collapseClosePins(placed);
+  return placed;
+}
+
+/**
+ * 縦画面だけ、横用の固定位置を画面内へ戻す。横の配置は変えない。
+ */
+export function containPortraitCards(placed, cardSize) {
+  if (!Array.isArray(placed) || !placed.length) return placed;
+  const cardW = Math.max(11, Number(cardSize?.w) || 18);
+  const cardH = Math.max(4.8, Number(cardSize?.h) || 12);
+  const halfW = cardW / 2 + 0.6;
+  const halfH = cardH / 2 + 0.4;
+  const left = halfW;
+  const right = 100 - halfW;
+  const top = halfH + 14;
+  const bottom = 100 - halfH - 14;
+  for (const item of placed) {
+    item.x = clamp(Number(item.x) || 0, left, right);
+    item.y = clamp(Number(item.y) || 0, top, bottom);
+  }
+  resolveOverlaps(placed, cardW, cardH, { left, right, top, bottom });
   return placed;
 }
 
